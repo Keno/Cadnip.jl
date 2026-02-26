@@ -18,13 +18,13 @@ When running in gVisor-sandboxed environment (check with `uname -r` showing `run
 - **Julia is NOT pre-installed** - install juliaup first:
   - Run: `curl -fsSL https://install.julialang.org | sh -s -- -y`
   - Then source the profile: `. ~/.bashrc`
-  - Add Julia 1.11: `~/.juliaup/bin/juliaup add 1.11`
-  - Set as default: `~/.juliaup/bin/juliaup default 1.11`
+  - juliaup installs Julia 1.12 (release) by default
   - Use `~/.juliaup/bin/julia` to run Julia (full path required)
-- **Use Julia 1.11** - more stable in sandbox environment
-  - Julia 1.12 has threading bugs that cause segfaults during artifact downloads in gVisor
+- **Use Julia 1.12** - Manifest.toml is resolved for 1.12, and basic precompilation works
+  - Julia 1.12 segfaults in gVisor during `@compile_workload` blocks (PSPModels, VADistillerModels)
+  - Workaround: disable precompile workloads via LocalPreferences.toml (see below)
+  - Module loading and VA parsing work fine; only the precompile workload triggers the segfault
 - **Memory limited** - large VA model compilations (PSP103VA with 200+ params) may OOM
-- **Precompilation issues** - may need to disable compile workloads
 
 **Fix for precompilation segfaults:** Create `test/LocalPreferences.toml`:
 
@@ -34,14 +34,20 @@ precompile_workload = false
 
 [VADistillerModels]
 precompile_workload = false
+
+[VACASKModels]
+precompile_workload = false
 ```
 
-This file is gitignored. The packages will still work but with slower first-call latency.
-See [PrecompileTools docs](https://julialang.github.io/PrecompileTools.jl/stable/) for details.
+This file is gitignored. PrecompileTools reads the `precompile_workload` preference
+per-package and skips `@compile_workload` blocks when set to false. Packages still
+work but with slower first-call latency (no cached native code for stamp! methods).
+Tested: PSPModels precompiles in ~60s with workload disabled vs segfault with it enabled
+on Julia 1.12.5 / gVisor kernel 4.4.0 (Feb 2026).
 
 ### CI Environment
 
-- CI uses Julia 1.11 (what Manifest.toml is locked to)
+- CI uses Julia 1.12 (what Manifest.toml is resolved with)
 - Don't add compatibility hacks for older Julia versions
 
 ## Development Guidelines
